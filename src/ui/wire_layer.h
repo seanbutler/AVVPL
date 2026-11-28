@@ -27,6 +27,8 @@ public:
     SocketWidget* completeDraft(SocketWidget* dropTarget);
     void cancelDraft();
 
+    // Connect output -> input. Trigger inputs allow multiple incoming wires;
+    // CV/Audio inputs remain single-source.
     void connect         (SocketWidget* from, SocketWidget* to);
     void disconnectSocket(SocketWidget* sock);
     void removeWire      (int idx);
@@ -37,7 +39,8 @@ public:
     // Walk widget tree collecting all SocketWidgets.
     SocketWidget* findSocketAt(Vec2 worldPt, const std::vector<std::unique_ptr<Widget>>& roots) const;
 
-    // Copy each output socket's value to its connected input socket.
+    // Copy each output socket's value to connected input sockets.
+    // Trigger inputs OR pulses from all incoming trigger wires.
     // Call once per tick, after all nodes have written their outputs.
     void propagate();
 

@@ -2,6 +2,7 @@
 #include "socket.h"
 #include "widget.h"
 #include <cmath>
+#include <unordered_set>
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -52,9 +53,14 @@ void WireLayer::cancelDraft() {
 }
 
 void WireLayer::connect(SocketWidget* from, SocketWidget* to) {
-    // Input sockets accept only one wire; remove any existing.
-    wires.erase(std::remove_if(wires.begin(), wires.end(),
-        [to](const Wire& w){ return w.to == to; }), wires.end());
+    if (!to->connected)
+        to->unwiredValue = to->value;
+
+    // CV/Audio inputs are single-source. Trigger inputs can fan-in from many sources.
+    if (to->type != SocketType::Trigger) {
+        wires.erase(std::remove_if(wires.begin(), wires.end(),
+            [to](const Wire& w){ return w.to == to; }), wires.end());
+    }
     wires.push_back({from, to});
     to->connected = true;
     if (to->onConnect) to->onConnect();
@@ -64,14 +70,28 @@ void WireLayer::connect(SocketWidget* from, SocketWidget* to) {
 // connected flag and any trigger it was last handed — otherwise the trigger sticks.
 static void detachInput(SocketWidget* in) {
     in->connected  = false;
+    in->value.f    = in->unwiredValue.f;
     in->value.trig = false;
 }
 
 void WireLayer::disconnectSocket(SocketWidget* sock) {
+    std::unordered_set<SocketWidget*> affectedInputs;
     for (auto& w : wires)
-        if (w.from == sock || w.to == sock) detachInput(w.to);
+        if (w.from == sock || w.to == sock) affectedInputs.insert(w.to);
+
     wires.erase(std::remove_if(wires.begin(), wires.end(),
         [sock](const Wire& w){ return w.from == sock || w.to == sock; }), wires.end());
+
+    for (auto* in : affectedInputs) {
+        bool stillConnected = false;
+        for (const auto& w : wires) {
+            if (w.to == in) {
+                stillConnected = true;
+                break;
+            }
+        }
+        if (!stillConnected) detachInput(in);
+    }
 }
 
 SocketWidget* WireLayer::findSocketAt(Vec2 worldPt,
@@ -108,11 +128,29 @@ int WireLayer::wireAt(Vec2 pt, float threshold) const {
 
 void WireLayer::removeWire(int idx) {
     if (idx < 0 || idx >= (int)wires.size()) return;
-    detachInput(wires[idx].to);
+    SocketWidget* in = wires[idx].to;
     wires.erase(wires.begin() + idx);
+
+    bool stillConnected = false;
+    for (const auto& w : wires) {
+        if (w.to == in) {
+            stillConnected = true;
+            break;
+        }
+    }
+    if (!stillConnected) detachInput(in);
 }
 
 void WireLayer::propagate() {
+    // Reset connected trigger inputs each tick, then OR incoming trigger pulses.
+    std::unordered_set<SocketWidget*> resetInputs;
+    for (auto& w : wires) {
+        if (w.to->type == SocketType::Trigger && resetInputs.insert(w.to).second) {
+            w.to->value.trig = false;
+            w.to->value.f = 0.f;
+        }
+    }
+
     for (auto& w : wires) {
         w.activity *= 0.992f;  // decay ~400ms at 1ms tick rate
 
@@ -121,7 +159,12 @@ void WireLayer::propagate() {
         else if (std::abs(w.from->value.f - w.to->value.f) > 0.5f)
             w.activity = std::max(w.activity, 0.35f);
 
-        w.to->value = w.from->value;
+        if (w.to->type == SocketType::Trigger) {
+            w.to->value.trig = w.to->value.trig || w.from->value.trig;
+            w.to->value.f = std::max(w.to->value.f, w.from->value.f);
+        } else {
+            w.to->value = w.from->value;
+        }
     }
 }
 

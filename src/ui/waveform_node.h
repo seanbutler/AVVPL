@@ -10,6 +10,9 @@ public:
     SocketWidget* outWave = nullptr;
 
     explicit WaveformNode(Vec2 pos = {}) : Node("Waveform", pos) {
+
+        width = 360.f;
+
         auto* sel = addWidget(std::make_unique<SelectorWidget>(
             std::vector<std::string>{"Sine", "Sqr", "Saw", "Tri", "Noise"}, 0));
         sel->onChange = [this](int i) { outWave->value.f = (float)i; };

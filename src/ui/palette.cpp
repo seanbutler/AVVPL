@@ -1,15 +1,12 @@
 #include "palette.h"
 #include "node_canvas.h"
 #include "node_registry.h"
-#include "graph_io.h"
 #include "widget.h"
+#include <cmath>
 
 // ── Palette ───────────────────────────────────────────────────────────────────
 
-Palette::Palette(int canvasH, NodeCanvas& canvas,
-                 std::function<void()> onSave,
-                 std::function<void()> onLoad,
-                 std::function<void()> onLoadAdditive)
+Palette::Palette(int canvasH, NodeCanvas& canvas)
     : nc(canvas) {
     auto& reg = NodeRegistry::get();
 
@@ -38,11 +35,6 @@ Palette::Palette(int canvasH, NodeCanvas& canvas,
         buttons.push_back(std::move(btn));
     }
 
-    // Footer: Save / Load / Load+ — actions provided by main so they can open a file dialog
-    buttons.push_back({"Save",  {}, onSave         ? onSave         : [this]{ graphSave(nc, "graph.json"); },         Kind::Ghost});
-    buttons.push_back({"Load",  {}, onLoad         ? onLoad         : [this]{ graphLoad(nc, "graph.json"); },         Kind::Ghost});
-    buttons.push_back({"Load+", {}, onLoadAdditive ? onLoadAdditive : [this]{ graphLoadAdditive(nc, "graph.json"); }, Kind::Ghost});
-
     resize(canvasH);
 }
 
@@ -57,21 +49,8 @@ void Palette::layout() {
     // Node list, top-down
     float y = kPadY;
     for (auto& b : buttons) {
-        if (b.kind == Kind::Ghost) continue;
         b.x = kPadX; b.y = y; b.w = fullW;
         y += (b.kind == Kind::Header ? kHeaderH : kBtnH) + kBtnGap;
-    }
-
-    // Footer row pinned to the bottom, but never above the end of the list
-    footerY = std::max(y + kPadY, panelH - kPadY - kBtnH);
-    int nGhost = 0;
-    for (auto& b : buttons) if (b.kind == Kind::Ghost) ++nGhost;
-    float btnW = nGhost > 0 ? (fullW - kBtnGap * (nGhost - 1)) / nGhost : fullW;
-    float x = kPadX;
-    for (auto& b : buttons) {
-        if (b.kind != Kind::Ghost) continue;
-        b.x = x; b.y = footerY; b.w = btnW;
-        x += btnW + kBtnGap;
     }
 }
 
@@ -101,10 +80,36 @@ int Palette::buttonAt(float x, float y) const {
 }
 
 Vec2 Palette::nextSpawnPos() {
-    Vec2 p = spawnCursor;
-    spawnCursor.x += 20.f;
-    spawnCursor.y += 20.f;
-    if (spawnCursor.y > 500.f) spawnCursor = {kW + 20.f, 60.f};
+    Vec2 screenCenter = {nc.canvasW() * 0.5f, nc.canvasH() * 0.5f};
+    Vec2 center = nc.screenToWorld(screenCenter);
+    center.x -= 90.f;
+    center.y -= 70.f;
+
+    for (int ring = 0; ring <= 8; ++ring) {
+        for (int dy = -ring; dy <= ring; ++dy) {
+            for (int dx = -ring; dx <= ring; ++dx) {
+                if (ring > 0 && std::abs(dx) != ring && std::abs(dy) != ring) continue;
+                Vec2 candidate = {center.x + dx * 32.f, center.y + dy * 32.f};
+
+                bool overlaps = false;
+                for (const auto& node : nc.allNodes()) {
+                    if (candidate.x < node->localPos.x + node->width + 12.f &&
+                        candidate.x + 180.f + 12.f > node->localPos.x &&
+                        candidate.y < node->localPos.y + node->height + 12.f &&
+                        candidate.y + 180.f + 12.f > node->localPos.y) {
+                        overlaps = true;
+                        break;
+                    }
+                }
+                if (!overlaps) return candidate;
+            }
+        }
+    }
+
+    Vec2 p = center;
+    p.x += spawnCursorOffset;
+    p.y += spawnCursorOffset;
+    spawnCursorOffset += 24.f;
     return p;
 }
 
@@ -125,20 +130,6 @@ void Palette::pushText(tvg::Scene& scene, const std::string& text,
 void Palette::drawButton(tvg::Scene& scene, int idx, bool hovered) const {
     const auto& btn = buttons[idx];
     const float textY = btn.y + kBtnH * 0.5f - 7.f;
-
-    if (btn.kind == Kind::Ghost) {
-        // Outlined, transparent unless hovered; label roughly centred
-        auto sh = tvg::Shape::gen();
-        sh->appendRect(btn.x, btn.y, btn.w, kBtnH, kCorner, kCorner);
-        if (hovered) sh->fill(pal::PalBtnHover.r, pal::PalBtnHover.g, pal::PalBtnHover.b, pal::PalBtnHover.a);
-        else         sh->fill(0, 0, 0, 0);
-        sh->stroke(1.f);
-        sh->stroke(pal::PalGhost.r, pal::PalGhost.g, pal::PalGhost.b, pal::PalGhost.a);
-        scene.push(std::move(sh));
-        float textW = btn.label.size() * 6.f;  // approx width at 11pt
-        pushText(scene, btn.label, btn.x + (btn.w - textW) * 0.5f, textY, 11.f, pal::PalGhostText);
-        return;
-    }
 
     // Dark neutral fill + category-coloured stripe on the left edge
     Color4 bg = hovered ? pal::PalBtnHover : pal::PalBtn;
@@ -180,17 +171,5 @@ void Palette::draw(tvg::Scene& scene) const {
         } else {
             drawButton(scene, i, i == hoveredIdx);
         }
-    }
-
-    // Divider above the footer
-    {
-        float sy = footerY - kPadY * 0.5f;
-        auto sh = tvg::Shape::gen();
-        sh->moveTo(kPadX, sy);
-        sh->lineTo(kW - kPadX, sy);
-        sh->stroke(1.f);
-        sh->stroke(pal::PalBorder.r, pal::PalBorder.g, pal::PalBorder.b, 160);
-        sh->fill(0, 0, 0, 0);
-        scene.push(std::move(sh));
     }
 }

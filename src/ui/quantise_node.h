@@ -29,7 +29,7 @@ public:
 
         static constexpr const char* kNames[12] =
             {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-        char name[8];
+        char name[16];
         std::snprintf(name, sizeof(name), "%s%d", kNames[((note % 12) + 12) % 12],
                       note / 12 - 1);
         char freq[24];

@@ -37,7 +37,7 @@ public:
 private:
     std::atomic<float> atomFreq{440.f};
     std::atomic<float> atomAmp {0.5f};
-    std::atomic<int>   atomWave{0};
+    std::atomic<float> atomWave{0.f};
 
     // Smoothed amplitude for the visual level ring (main thread only).
     float dispAmp = 0.f;

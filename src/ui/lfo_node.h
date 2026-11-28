@@ -62,7 +62,17 @@ public:
             }
         }
 
-        outCV->value.f      = v;
+        // Control-rate updates can sound steppy at higher LFO speeds.
+        // Apply a short one-pole slew so modulation remains smooth.
+        if (!smoothInit) {
+            smoothValue = v;
+            smoothInit  = true;
+        }
+        float tau = 0.003f; // ~3 ms smoothing keeps shape while removing zipper clicks
+        float alpha = 1.f - std::exp(-dt / tau);
+        smoothValue += (v - smoothValue) * alpha;
+
+        outCV->value.f      = smoothValue;
         outTrig->value.trig = wrapped;
     }
 
@@ -76,10 +86,13 @@ public:
         Node::fromJson(j);
         if (j.contains("rate")) rate = j["rate"].get<float>();
         phase = 0.0;
+        smoothInit = false;
     }
 
 private:
     float  rate     = 1.f;
     double phase    = 0.0;
     float  noiseVal = 0.f;
+    float  smoothValue = 0.f;
+    bool   smoothInit  = false;
 };

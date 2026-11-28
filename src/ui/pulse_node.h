@@ -34,14 +34,17 @@ public:
 
         if (inTick->value.trig) {
             remaining = duration;
-            outGate->value.trig = true;
+            outGate->value.trig = true;  // rising-edge trigger for nodes that want it
         }
 
         if (remaining > 0.f) {
             remaining -= dt;
             if (remaining <= 0.f) {
-                remaining = 0.f;
+                remaining          = 0.f;
+                outGate->value.f   = 0.f;  // gate falls
                 outRel->value.trig = true;
+            } else {
+                outGate->value.f = 1.f;    // sustained high while open
             }
         }
     }

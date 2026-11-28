@@ -15,44 +15,42 @@ public:
     SocketWidget* outCV     = nullptr;
 
     explicit EnvelopeNode(Vec2 pos = {}) : Node("Envelope", pos) {
-        inGate    = addInput("Gate", SocketType::Trigger);
+        inGate    = addInput("Gate", SocketType::CV);
         inRelease = addInput("Rel",  SocketType::Trigger);
 
 
-        // 2×2 dial grid: two 80px columns inside the 160px body.
-        // Each 60px dial is centred in its column.
-        static constexpr float kColW     = (kMinWidth - 2.f * kPadX) * 0.5f;
-        static constexpr float kDialOffX = (kColW - DialWidget::kSize) * 0.5f;
-        float x1 = kPadX + kDialOffX;
-        float x2 = kPadX + kColW + kDialOffX;
-        float y1 = height;
-        float y2 = y1 + DialWidget::kSize + kPadY;
+        // Single horizontal row of 4 dials: A D S R
+        width = minWidth = 280.f;
+        static constexpr float kGap  =  4.f;
+        static constexpr float kStep = DialWidget::kSize + kGap;
+        float startX = (width - 4.f * DialWidget::kSize - 3.f * kGap) * 0.5f;
+        float y      = height;
 
-        auto place = [this](std::string lbl, float mn, float mx, float v, float x, float y) {
+        auto place = [this](std::string lbl, float mn, float mx, float v, float x, float fy) {
             auto d = std::make_unique<DialWidget>(std::move(lbl), mn, mx, v);
-            d->localPos = {x, y};
+            d->localPos = {x, fy};
             auto* raw = d.get();
             addChild(std::move(d));
             return raw;
         };
 
-        auto* aD = place("Atk", 0.001f, 2.f,  0.01f, x1, y1);
-        auto* dD = place("Dec", 0.01f,  8.f,  0.5f,  x2, y1);
-        auto* sD = place("Sus", 0.f,    1.f,  0.f,   x1, y2);
-        auto* rD = place("Rel", 0.01f,  8.f,  0.3f,  x2, y2);
+        auto* aD = place("Atk", 0.001f, 2.f, 0.01f, startX + 0*kStep, y);
+        auto* dD = place("Dec", 0.01f,  8.f, 0.5f,  startX + 1*kStep, y);
+        auto* sD = place("Sus", 0.f,    1.f, 0.f,   startX + 2*kStep, y);
+        auto* rD = place("Rel", 0.01f,  8.f, 0.3f,  startX + 3*kStep, y);
         aD->logScale = dD->logScale = rD->logScale = true;
 
-        height = y2 + DialWidget::kSize + kPadY;
+        height = y + DialWidget::kSize + kPadY;
 
         aD->onChange = [this](float v){ attack  = v; };
         dD->onChange = [this](float v){ decay   = v; };
         sD->onChange = [this](float v){ sustain = v; };
         rD->onChange = [this](float v){ release = v; };
 
-        // Ring centred below the grid
+        // Ring centred below the dial row
         auto rw = std::make_unique<ProgressRingWidget>([this]{ return level; });
         rw->arcColor = pal::SliderFill;
-        rw->localPos = {(kMinWidth - ProgressRingWidget::kSize) * 0.5f, height};
+        rw->localPos = {(width - ProgressRingWidget::kSize) * 0.5f, height};
         height      += ProgressRingWidget::kSize + kPadY;
         addChild(std::move(rw));
 
@@ -60,9 +58,18 @@ public:
     }
 
     void tick(float dt) override {
-        if (inGate->value.trig) {
+        // Gate works as a sustained CV (>0.5 = high). Rising edge → Attack,
+        // falling edge → Release. An explicit trigger always retrigggers Attack
+        // even if the gate was already high (successive notes while pulse is open).
+        bool gateHigh = inGate->value.trig || inGate->value.f > 0.5f;
+        if (inGate->value.trig || (gateHigh && !prevGate)) {
             envPhase = Phase::Attack;
         }
+        if (!gateHigh && prevGate && envPhase != Phase::Idle) {
+            envPhase = Phase::Release;
+        }
+        prevGate = gateHigh;
+
         if (inRelease->value.trig && envPhase != Phase::Idle) {
             envPhase = Phase::Release;
         }
@@ -106,7 +113,8 @@ public:
 private:
     enum class Phase { Idle, Attack, Decay, Sustain, Release };
     Phase envPhase = Phase::Idle;
-    float level   = 0.f;
+    float level    = 0.f;
+    bool  prevGate = false;
     float attack  = 0.01f;
     float decay   = 0.5f;
     float sustain = 0.f;

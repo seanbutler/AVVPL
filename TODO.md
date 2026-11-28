@@ -133,3 +133,12 @@ Problem: every palette button has its own unrelated hue, the order is arbitrary,
 - [ ] Graceful handling of unknown node types on load (currently silently skipped)
 - [ ] Switch ThorVG canvas from SW to GL backend — rendering currently CPU-only; all rasterisation happens in software and is uploaded as a texture each frame
 
+## Rendering plan: FX trail rotates/colors, UI stays static
+
+- [ ] Split rendering into two composited layers: FX layer (trail content) and UI layer (nodes/wires/palette/transport)
+- [ ] Build trail persistence from FX layer only; exclude UI from trail accumulation
+- [ ] Apply Color FX + Rotation FX only to the FX layer texture before final composite
+- [ ] Render UI layer untransformed on top so interaction visuals remain stable
+- [ ] Add NodeCanvas render pass mode(s) for FX-only vs UI-only draw paths to avoid duplicating scene logic
+- [ ] Keep mouse/hit-testing in static UI space once UI is no longer rotated
+

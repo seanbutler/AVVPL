@@ -18,6 +18,7 @@ public:
 
     static constexpr float kCornerR    =  0.f;
     static constexpr float kTitleH     = 24.f;
+    float minWidth = kMinWidth;  // per-node resize floor; set in constructor if wider than default
     static constexpr float kPadX       = 10.f;
     static constexpr float kPadY       =  6.f;
     static constexpr float kSockSpaceY = 22.f;  // vertical gap between sockets
@@ -40,9 +41,16 @@ public:
         w->localPos = {kPadX, height};
         height     += w->height + kPadY;
         auto* raw   = w.get();
+        bodyWidgets.push_back(raw);
         addChild(std::move(w));
         return raw;
     }
+
+    // Resize the node horizontally; propagates to body widgets and output sockets.
+    void setWidth(float newWidth);
+
+    // True when worldPt is within the right-edge resize grip.
+    bool resizeHandleHit(Vec2 worldPt) const;
 
     // Hit-test: only count as a drag candidate when the title bar is hit.
     bool titleBarHit(Vec2 worldPt) const {
@@ -67,8 +75,11 @@ public:
     void draw(tvg::Scene& scene) override;
 
 private:
+    static constexpr float kResizeGripW = 10.f;
+
     int sockInputCount  = 0;
     int sockOutputCount = 0;
+    std::vector<Widget*> bodyWidgets;  // full-width children added via addWidget
 
     static uint64_t genGuid();
     void layoutSockets();

@@ -15,6 +15,8 @@ public:
     static constexpr float kR = 7.f;
 
     Value value;
+    // Remember the last unwired/manual value so disconnect restores it.
+    Value unwiredValue;
     bool  connected = false;  // true when an incoming wire targets this input socket
 
     SocketType  type  = SocketType::CV;

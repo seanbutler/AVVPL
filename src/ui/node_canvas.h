@@ -32,6 +32,15 @@ public:
     static bool fontLoaded();
     static const std::string& fontName();
 
+    static void  setTrailDecay(float v);
+    static float getTrailDecay();
+    static void  setColorFX(float hueDegrees, float saturation, float brightness);
+    static float getColorHue();
+    static float getColorSaturation();
+    static float getColorBrightness();
+    static void  setRotationFX(float degrees);
+    static float getRotationFX();
+
     // Resize the canvas (call after the window resizes).
     void resize(int w, int h);
 
@@ -68,8 +77,11 @@ public:
     void onMouseWheel(float x, float y, float delta);
 
     // Camera transform helpers.
-    Vec2 screenToWorld(Vec2 s) const { return { (s.x - camPan.x) / camZoom, (s.y - camPan.y) / camZoom }; }
-    Vec2 worldToScreen(Vec2 w) const { return { w.x * camZoom + camPan.x,   w.y * camZoom + camPan.y   }; }
+    Vec2 screenToWorld(Vec2 s) const;
+    Vec2 worldToScreen(Vec2 w) const;
+    void zoomToPatchExtent();
+    void zoomToSelection();
+    void panToPatchCenter();
 
 private:
     int cw, ch;
@@ -91,7 +103,8 @@ private:
     bool     isWireDrag      = false;
     bool     isPanning       = false;
     int      panButton       = 0;      // mouse button that started the current pan
-    bool     capturedIsDrag  = false;  // true when captured node was hit on its title bar
+    bool     capturedIsDrag   = false;  // true when captured node was hit on its title bar
+    bool     capturedIsResize = false;  // true when dragging the right-edge resize grip
     Vec2     lastMouse       = {};
 
     // Rubber-band selection
@@ -101,6 +114,10 @@ private:
 
     void clearSelection();
     void drawRubberBand(tvg::Scene& world) const;
+    bool patchBounds(float& minX, float& minY, float& maxX, float& maxY) const;
+    bool selectedBounds(float& minX, float& minY, float& maxX, float& maxY) const;
+    Vec2 inverseRotateScreen(Vec2 point) const;
+    Vec2 inverseRotateScreenDelta(Vec2 delta) const;
 
     std::function<void(tvg::Scene&)> overlayFn;
 

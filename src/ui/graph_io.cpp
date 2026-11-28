@@ -52,6 +52,7 @@ bool graphSave(const NodeCanvas& nc, const std::string& path) {
         jn["guid"] = guidToHex(n->guid);
         jn["x"]    = n->localPos.x;
         jn["y"]    = n->localPos.y;
+        jn["w"]    = n->width;
 
         // Socket default values (input sockets carry user-set defaults)
         json jsocks = json::array();
@@ -128,6 +129,10 @@ static bool loadGraphData(NodeCanvas& nc, const json& root) {
         // Old saves without a "guid" field keep the freshly generated one.
         if (jn.contains("guid"))
             n->guid = hexToGuid(jn["guid"].get<std::string>());
+
+        // Restore width if saved (nodes that were resized should keep their size).
+        if (jn.contains("w"))
+            n->setWidth(jn["w"].get<float>());
 
         // Restore socket defaults
         if (jn.contains("sockets")) {

@@ -8,7 +8,7 @@
 class NodeCanvas;
 
 // A full-height panel docked to the left edge of the window.
-// Node buttons grouped by category at the top; Save / Load pinned to the bottom.
+// Node buttons grouped by category.
 class Palette {
 public:
     static constexpr float kW        = 130.f;  // panel width
@@ -20,10 +20,7 @@ public:
     static constexpr float kHeaderH  =  16.f;  // category section header height
     static constexpr float kStripeW  =   4.f;  // category colour stripe on node buttons
 
-    Palette(int canvasH, NodeCanvas& nc,
-            std::function<void()> onSave = {},
-            std::function<void()> onLoad = {},
-            std::function<void()> onLoadAdditive = {});
+    Palette(int canvasH, NodeCanvas& nc);
 
     void draw(tvg::Scene& scene) const;
     void resize(int canvasH);                 // re-pins the footer to the window bottom
@@ -38,7 +35,7 @@ public:
     Vec2 nextSpawnPos();
 
 private:
-    enum class Kind { Button, Header, Ghost };  // Ghost = outlined footer button
+    enum class Kind { Button, Header };
 
     struct Button {
         std::string label;
@@ -51,9 +48,8 @@ private:
     std::vector<Button> buttons;
     int   hoveredIdx = -1;
     float panelH     = 0.f;   // full canvas height
-    float footerY    = 0.f;   // top of the Save/Load row
     NodeCanvas& nc;
-    Vec2  spawnCursor = {kW + 20.f, 60.f};
+    float spawnCursorOffset = 0.f;
 
     void  layout();
     int   buttonAt(float x, float y) const;

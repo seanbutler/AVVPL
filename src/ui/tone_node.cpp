@@ -70,7 +70,7 @@ ToneNode::~ToneNode() {
 
 void ToneNode::tick(float /*dt*/) {
     atomFreq.store(inFreq->value.f, std::memory_order_relaxed);
-    atomWave.store((int)std::round(inWave->value.f), std::memory_order_relaxed);
+    atomWave.store(std::clamp(inWave->value.f, 0.f, 4.f), std::memory_order_relaxed);
     float cv = inAmpCV->connected ? inAmpCV->value.f : 1.f;
     float amp = inAmp->value.f * cv;
     atomAmp.store(amp, std::memory_order_relaxed);
@@ -79,7 +79,7 @@ void ToneNode::tick(float /*dt*/) {
     outAudio->value.f = inFreq->value.f;
 }
 
-void SDLCALL ToneNode::audioGetCb(void* userdata, SDL_AudioStream* /*stream*/,
+void SDLCALL ToneNode::audioGetCb(void* userdata, SDL_AudioStream* stream,
                                    int additionalBytes, int /*totalBytes*/)
 {
     auto* self   = static_cast<ToneNode*>(userdata);
@@ -90,7 +90,7 @@ void SDLCALL ToneNode::audioGetCb(void* userdata, SDL_AudioStream* /*stream*/,
     if (frames > 4096) frames = 4096;
 
     self->fillBuffer(buf, frames);
-    SDL_PutAudioStreamData(self->stream, buf, frames * (int)sizeof(float));
+    SDL_PutAudioStreamData(stream, buf, frames * (int)sizeof(float));
 }
 
 void ToneNode::fillBuffer(float* out, int frames) {
@@ -101,22 +101,42 @@ void ToneNode::fillBuffer(float* out, int frames) {
 
     float  f    = atomFreq.load(std::memory_order_relaxed);
     float  a    = atomAmp .load(std::memory_order_relaxed);
-    int    wave = atomWave.load(std::memory_order_relaxed);
+    float wave = atomWave.load(std::memory_order_relaxed);
 
     if (f < 1.f) f = 1.f;
     double inc = (double)f / kSampleRate;
     uint32_t w = tapWrite.load(std::memory_order_relaxed);
 
-    for (int i = 0; i < frames; ++i) {
-        float s;
-        switch (wave) {
-            case 1:  s = phase < 0.5 ? 1.f : -1.f;                           break;
-            case 2:  s = (float)(2.0 * phase - 1.0);                          break;
-            case 3:  s = (float)(4.0 * std::abs(phase - 0.5) - 1.0);         break;
-            case 4:  noiseSeed = noiseSeed * 1664525u + 1013904223u;
-                     s = (float)(int32_t)noiseSeed / (float)0x80000000u;      break;
-            default: s = (float)std::sin(phase * 2.0 * M_PI);                 break;
+    auto sampleWave = [](float shape, double p, uint32_t& noiseSeed) {
+        float w = std::clamp(shape, 0.f, 4.f);
+        int lower = std::min((int)std::floor(w), 3);
+        int upper = std::min(lower + 1, 4);
+        float blend = std::clamp(w - (float)lower, 0.f, 1.f);
+
+        auto one = [p](int type) -> float {
+            switch (type) {
+                case 1: return p < 0.5 ? 1.f : -1.f;
+                case 2: return (float)(2.0 * p - 1.0);
+                case 3: return (float)(4.0 * std::abs(p - 0.5) - 1.0);
+                case 4: return 0.f;
+                default: return (float)std::sin(p * 2.0 * M_PI);
+            }
+        };
+
+        if (upper == 4) {
+            float a = one(lower);
+            noiseSeed = noiseSeed * 1664525u + 1013904223u;
+            float noise = (float)(int32_t)noiseSeed / (float)0x80000000u;
+            return a + (noise - a) * blend;
         }
+
+        float a = one(lower);
+        float b = one(upper);
+        return a + (b - a) * blend;
+    };
+
+    for (int i = 0; i < frames; ++i) {
+        float s = sampleWave(wave, phase, noiseSeed);
         out[i] = s * a;
         tap[(w + i) & (kTapSize - 1)].store(out[i], std::memory_order_relaxed);
         phase += inc;

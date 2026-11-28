@@ -60,8 +60,18 @@ public:
     }
 
     void tick(float /*dt*/) override {
-        if (inNext[step]->value.trig)
-            step = (step + 1) % kCount;
+        if (inNext[step]->value.trig) {
+            int nextStep = step;
+            for (int i = 1; i <= kCount; ++i) {
+                int candidate = (step + i) % kCount;
+                if (inCV[candidate]->connected) {
+                    nextStep = candidate;
+                    break;
+                }
+            }
+            // If no CV input is wired, keep the current slot.
+            step = nextStep;
+        }
 
         outCV->value.f  = inCV[step]->value.f;
         display->active = step;

@@ -8,6 +8,11 @@
 
 static bool        s_fontLoaded = false;
 static std::string s_fontName;
+static float       s_trailDecay = 0.f;
+static float       s_colorHue = 0.f;
+static float       s_colorSaturation = 1.f;
+static float       s_colorBrightness = 1.f;
+static float       s_rotationDeg = 0.f;
 
 bool NodeCanvas::loadFont(const std::string& path, const std::string& familyName) {
     if (tvg::Text::load(path) != tvg::Result::Success) return false;
@@ -15,8 +20,25 @@ bool NodeCanvas::loadFont(const std::string& path, const std::string& familyName
     s_fontLoaded = true;
     return true;
 }
-bool        NodeCanvas::fontLoaded() { return s_fontLoaded; }
-const std::string& NodeCanvas::fontName()  { return s_fontName; }
+bool               NodeCanvas::fontLoaded()  { return s_fontLoaded; }
+const std::string& NodeCanvas::fontName()    { return s_fontName; }
+void               NodeCanvas::setTrailDecay(float v) { s_trailDecay = v; }
+float              NodeCanvas::getTrailDecay()        { return s_trailDecay; }
+
+void NodeCanvas::setColorFX(float hueDegrees, float saturation, float brightness) {
+    float h = std::fmod(hueDegrees, 360.f);
+    if (h < 0.f) h += 360.f;
+
+    s_colorHue        = h;
+    s_colorSaturation = saturation;
+    s_colorBrightness  = brightness;
+}
+
+float NodeCanvas::getColorHue()        { return s_colorHue; }
+float NodeCanvas::getColorSaturation() { return s_colorSaturation; }
+float NodeCanvas::getColorBrightness()  { return s_colorBrightness; }
+void  NodeCanvas::setRotationFX(float degrees) { s_rotationDeg = degrees; }
+float NodeCanvas::getRotationFX() { return s_rotationDeg; }
 
 // ── NodeCanvas ────────────────────────────────────────────────────────────────
 
@@ -214,13 +236,18 @@ Widget* NodeCanvas::hitTest(Vec2 pt) {
 void NodeCanvas::onMouseDown(float x, float y, int btn) {
     lastMouse = {x, y};
 
-    // Middle mouse: start canvas pan.
-    if (btn == 2) { isPanning = true; panButton = btn; return; }
+    // Start canvas pan with middle button, or Alt+left as a fallback gesture.
+    if (btn == SDL_BUTTON_MIDDLE ||
+        (btn == SDL_BUTTON_LEFT && (SDL_GetModState() & SDL_KMOD_ALT))) {
+        isPanning = true;
+        panButton = btn;
+        return;
+    }
 
     Vec2 pt = screenToWorld({x, y});
 
     // Right-click: disconnect socket, delete node, or remove wire.
-    if (btn == 3) {
+    if (btn == SDL_BUTTON_RIGHT) {
         if (auto* sock = socketAt(pt)) {
             wireLayer.disconnectSocket(sock);
         } else if (Widget* hit = hitTest(pt)) {
@@ -266,14 +293,20 @@ void NodeCanvas::onMouseDown(float x, float y, int btn) {
         return;
     }
 
-    captured       = hit;
-    capturedIsDrag = false;
+    captured          = hit;
+    capturedIsDrag    = false;
+    capturedIsResize  = false;
 
     // Shift+click on a node title bar: toggle selection without starting a drag.
     if (auto* node = dynamic_cast<Node*>(hit)) {
         if (SDL_GetModState() & SDL_KMOD_SHIFT) {
             node->selected = !node->selected;
             captured = nullptr;
+            return;
+        }
+        // Resize handle takes priority over title-bar drag.
+        if (node->resizeHandleHit(pt)) {
+            capturedIsResize = true;
             return;
         }
         capturedIsDrag = node->titleBarHit(pt);
@@ -324,13 +357,15 @@ void NodeCanvas::onMouseMove(float x, float y, float dx, float dy) {
     lastMouse = {x, y};
 
     if (isPanning) {
-        camPan.x += dx;
-        camPan.y += dy;
+        Vec2 panDelta = inverseRotateScreenDelta({dx, dy});
+        camPan.x += panDelta.x;
+        camPan.y += panDelta.y;
         return;
     }
 
-    Vec2 pt         = screenToWorld({x, y});
-    Vec2 worldDelta = {dx / camZoom, dy / camZoom};
+    Vec2 pt = screenToWorld({x, y});
+    Vec2 screenDelta = inverseRotateScreenDelta({dx, dy});
+    Vec2 worldDelta = {screenDelta.x / camZoom, screenDelta.y / camZoom};
 
     if (isWireDrag) {
         wireLayer.updateDraft(pt);
@@ -345,6 +380,10 @@ void NodeCanvas::onMouseMove(float x, float y, float dx, float dy) {
     if (!captured) return;
 
     if (auto* node = dynamic_cast<Node*>(captured)) {
+        if (capturedIsResize) {
+            node->setWidth(pt.x - node->localPos.x);
+            return;
+        }
         if (capturedIsDrag) {
             // Move all selected nodes together; fall back to just this node.
             if (node->selected) {
@@ -361,10 +400,146 @@ void NodeCanvas::onMouseMove(float x, float y, float dx, float dy) {
 }
 
 void NodeCanvas::onMouseWheel(float x, float y, float delta) {
-    Vec2  cursor = {x, y};
-    Vec2  world  = screenToWorld(cursor);
+    Vec2 cursor = {x, y};
+    Vec2 world = screenToWorld(cursor);
+    Vec2 unrotatedCursor = inverseRotateScreen(cursor);
     float factor = delta > 0.f ? 1.1f : 1.f / 1.1f;
     camZoom = std::clamp(camZoom * factor, 0.35f, 3.f);
-    camPan.x = cursor.x - world.x * camZoom;
-    camPan.y = cursor.y - world.y * camZoom;
+    camPan.x = unrotatedCursor.x - world.x * camZoom;
+    camPan.y = unrotatedCursor.y - world.y * camZoom;
+}
+
+Vec2 NodeCanvas::inverseRotateScreen(Vec2 point) const {
+    float angle = getRotationFX();
+    if (std::fabs(angle) < 0.001f) return point;
+
+    constexpr float kDegToRad = 3.14159265358979323846f / 180.f;
+    float radians = -angle * kDegToRad;
+    float cosA = std::cos(radians);
+    float sinA = std::sin(radians);
+    float cx = cw * 0.5f;
+    float cy = ch * 0.5f;
+    float px = point.x - cx;
+    float py = point.y - cy;
+    return {cx + px * cosA - py * sinA,
+            cy + px * sinA + py * cosA};
+}
+
+Vec2 NodeCanvas::inverseRotateScreenDelta(Vec2 delta) const {
+    float angle = getRotationFX();
+    if (std::fabs(angle) < 0.001f) return delta;
+
+    constexpr float kDegToRad = 3.14159265358979323846f / 180.f;
+    float radians = -angle * kDegToRad;
+    float cosA = std::cos(radians);
+    float sinA = std::sin(radians);
+    return {delta.x * cosA - delta.y * sinA,
+            delta.x * sinA + delta.y * cosA};
+}
+
+Vec2 NodeCanvas::screenToWorld(Vec2 s) const {
+    Vec2 unrotated = inverseRotateScreen(s);
+    return {(unrotated.x - camPan.x) / camZoom,
+            (unrotated.y - camPan.y) / camZoom};
+}
+
+Vec2 NodeCanvas::worldToScreen(Vec2 w) const {
+    return {w.x * camZoom + camPan.x,
+            w.y * camZoom + camPan.y};
+}
+
+bool NodeCanvas::patchBounds(float& minX, float& minY, float& maxX, float& maxY) const {
+    if (nodes.empty()) return false;
+
+    minX = nodes.front()->localPos.x;
+    minY = nodes.front()->localPos.y;
+    maxX = nodes.front()->localPos.x + nodes.front()->width;
+    maxY = nodes.front()->localPos.y + nodes.front()->height;
+
+    for (const auto& n : nodes) {
+        minX = std::min(minX, n->localPos.x);
+        minY = std::min(minY, n->localPos.y);
+        maxX = std::max(maxX, n->localPos.x + n->width);
+        maxY = std::max(maxY, n->localPos.y + n->height);
+    }
+    return true;
+}
+
+bool NodeCanvas::selectedBounds(float& minX, float& minY, float& maxX, float& maxY) const {
+    const Node* first = nullptr;
+    for (const auto& n : nodes) {
+        if (n->selected) {
+            first = n.get();
+            break;
+        }
+    }
+    if (!first) return false;
+
+    minX = first->localPos.x;
+    minY = first->localPos.y;
+    maxX = first->localPos.x + first->width;
+    maxY = first->localPos.y + first->height;
+
+    for (const auto& n : nodes) {
+        if (!n->selected) continue;
+        minX = std::min(minX, n->localPos.x);
+        minY = std::min(minY, n->localPos.y);
+        maxX = std::max(maxX, n->localPos.x + n->width);
+        maxY = std::max(maxY, n->localPos.y + n->height);
+    }
+    return true;
+}
+
+void NodeCanvas::panToPatchCenter() {
+    float minX = 0.f, minY = 0.f, maxX = 0.f, maxY = 0.f;
+    if (!patchBounds(minX, minY, maxX, maxY)) return;
+
+    float centerX = (minX + maxX) * 0.5f;
+    float centerY = (minY + maxY) * 0.5f;
+    camPan.x = cw * 0.5f - centerX * camZoom;
+    camPan.y = ch * 0.5f - centerY * camZoom;
+}
+
+void NodeCanvas::zoomToPatchExtent() {
+    float minX = 0.f, minY = 0.f, maxX = 0.f, maxY = 0.f;
+    if (!patchBounds(minX, minY, maxX, maxY)) return;
+
+    constexpr float kWorldPadding = 80.f;
+    constexpr float kScreenPadding = 24.f;
+
+    float width = std::max(1.f, (maxX - minX) + kWorldPadding * 2.f);
+    float height = std::max(1.f, (maxY - minY) + kWorldPadding * 2.f);
+    float availW = std::max(1.f, cw - kScreenPadding * 2.f);
+    float availH = std::max(1.f, ch - kScreenPadding * 2.f);
+
+    float zoomX = availW / width;
+    float zoomY = availH / height;
+    camZoom = std::clamp(std::min(zoomX, zoomY), 0.35f, 3.f);
+
+    panToPatchCenter();
+}
+
+void NodeCanvas::zoomToSelection() {
+    float minX = 0.f, minY = 0.f, maxX = 0.f, maxY = 0.f;
+    if (!selectedBounds(minX, minY, maxX, maxY)) {
+        zoomToPatchExtent();
+        return;
+    }
+
+    constexpr float kWorldPadding = 48.f;
+    constexpr float kScreenPadding = 24.f;
+
+    float width = std::max(1.f, (maxX - minX) + kWorldPadding * 2.f);
+    float height = std::max(1.f, (maxY - minY) + kWorldPadding * 2.f);
+    float availW = std::max(1.f, cw - kScreenPadding * 2.f);
+    float availH = std::max(1.f, ch - kScreenPadding * 2.f);
+
+    float zoomX = availW / width;
+    float zoomY = availH / height;
+    camZoom = std::clamp(std::min(zoomX, zoomY), 0.35f, 3.f);
+
+    float centerX = (minX + maxX) * 0.5f;
+    float centerY = (minY + maxY) * 0.5f;
+    camPan.x = cw * 0.5f - centerX * camZoom;
+    camPan.y = ch * 0.5f - centerY * camZoom;
 }

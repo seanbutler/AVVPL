@@ -110,7 +110,7 @@ public:
     SocketWidget* outEOC  = nullptr;
 
     explicit StepSeqNode(Vec2 pos = {}) : Node("Sequencer CV", pos) {
-        width = 390.f;
+        width = minWidth = 390.f;
 
         inTrig  = addInput("Trig",  SocketType::Trigger);
         inReset = addInput("Reset", SocketType::Trigger);

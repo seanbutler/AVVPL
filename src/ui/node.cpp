@@ -65,6 +65,24 @@ SocketWidget* Node::addOutput(std::string label, SocketType type) {
     return raw;
 }
 
+void Node::setWidth(float newWidth) {
+    width = std::max(newWidth, minWidth);
+    for (auto* w : bodyWidgets)
+        w->width = width - 2.f * kPadX;
+    for (auto& child : children)
+        if (auto* s = dynamic_cast<SocketWidget*>(child.get()))
+            if (s->dir == SocketDir::Output)
+                child->localPos.x = width - SocketWidget::kR;
+}
+
+bool Node::resizeHandleHit(Vec2 worldPt) const {
+    Vec2 wp = worldPos();
+    return worldPt.x >= wp.x + width - kResizeGripW
+        && worldPt.x <= wp.x + width + kResizeGripW
+        && worldPt.y >= wp.y
+        && worldPt.y <= wp.y + height;
+}
+
 void Node::draw(tvg::Scene& scene) {
     Vec2 wp = worldPos();
 
@@ -84,6 +102,16 @@ void Node::draw(tvg::Scene& scene) {
     // Category stripe along the bottom of the title bar — matches the palette button colour
     if (accent.a > 0)
         pushRect(scene, wp.x, wp.y + kTitleH - kAccentH, width, kAccentH, 0.f, accent);
+
+    // Resize grip — three short horizontal dashes on the right edge
+    {
+        float gx = wp.x + width - 5.f;
+        float gy = wp.y + height - 10.f;
+        for (int i = 0; i < 3; ++i) {
+            float ly = gy + i * 4.f;
+            pushLine(scene, gx - 6.f, ly, gx, ly, {90, 90, 110, 160}, 1.f);
+        }
+    }
 
     // Title text
     if (NodeCanvas::fontLoaded() && !title.empty()) {
